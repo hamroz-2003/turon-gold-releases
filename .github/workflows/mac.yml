@@ -1,0 +1,87 @@
+# Turon Gold — Mac versiyasini yig'ish (ochiq repo: GitHub Mac serveri bepul).
+# Manba kod yopiq repodan (hamroz-2003/turon-gold) MAC_SRC_TOKEN kaliti bilan olinadi.
+# Faqat repo egasi qo'lda ishga tushiradi: Actions → "Mac yig'ish" → Run workflow.
+name: Mac yig'ish
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Yopiq repodagi shox yoki teg (masalan dev yoki v2.1.1)"
+        default: dev
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64        # Apple M1/M2/M3/M4
+            runner: macos-15
+          - arch: x64          # eski Intel Mac'lar
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Manba kod (yopiq repo)
+        uses: actions/checkout@v4
+        with:
+          repository: hamroz-2003/turon-gold
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.MAC_SRC_TOKEN }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Java (Temurin 21 JRE)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          java-package: jre
+
+      - name: FlowCraft.jar (yopiq relizdan)
+        env:
+          GH_TOKEN: ${{ secrets.MAC_SRC_TOKEN }}
+        run: |
+          mkdir -p work/flowcraft-source
+          gh release download build-inputs -R hamroz-2003/turon-gold -p FlowCraft.jar -D work/flowcraft-source
+
+      - name: Vosk nutq modellari (uz, en)
+        run: |
+          mkdir -p work/speech-models && cd work/speech-models
+          for m in vosk-model-small-uz-0.22 vosk-model-small-en-us-0.15; do
+            curl -fsSL -o "$m.zip" "https://alphacephei.com/vosk/models/$m.zip"
+            unzip -q "$m.zip" && rm "$m.zip"
+          done
+
+      - name: Mac uchun ffmpeg va JRE
+        working-directory: app
+        run: |
+          mkdir -p bin-mac jre-mac /tmp/ff
+          (cd /tmp/ff && npm init -y >/dev/null && npm i ffmpeg-static@5.2.0 --no-audit --no-fund)
+          cp /tmp/ff/node_modules/ffmpeg-static/ffmpeg bin-mac/ffmpeg
+          chmod +x bin-mac/ffmpeg
+          bin-mac/ffmpeg -hide_banner -version | head -1
+          cp -R "$JAVA_HOME/." jre-mac/
+          jre-mac/bin/java -version
+
+      - name: Yig'ish
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          npx electron-builder --mac --${{ matrix.arch }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Turon-Gold-mac-${{ matrix.arch }}
+          path: app/dist/*.dmg
+          if-no-files-found: error
+          retention-days: 14
