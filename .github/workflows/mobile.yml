@@ -53,6 +53,9 @@ jobs:
           </paths>
           XML
           sed -i 's/^ *//' android/app/src/main/res/xml/file_paths.xml
+          # Ilova ichida yangilanish: yuklangan APK uchun Android «O'rnatish» oynasini ochishga ruxsat
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />#' android/app/src/main/AndroidManifest.xml
+          grep -c REQUEST_INSTALL_PACKAGES android/app/src/main/AndroidManifest.xml
           V=$(node -p "require('../app/package.json').version"); C=$(node -p "v='$V'.split('.').map(Number); v[0]*10000+v[1]*100+v[2]")
           sed -i "s/versionCode [0-9]*/versionCode $C/; s/versionName \"[^\"]*\"/versionName \"$V\"/" android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
