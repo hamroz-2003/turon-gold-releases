@@ -1,5 +1,5 @@
 # Turon Gold — Mac versiyasini yig'ish (ochiq repo: GitHub Mac serveri bepul).
-# Manba kod yopiq repodan (hamroz-2003/turon-gold) MAC_SRC_TOKEN kaliti bilan olinadi.
+# Manba kod yopiq repodan (hamroz-2003/turon-gold) MAC_SRC_KEY (faqat o'qish deploy key) bilan olinadi.
 # Faqat repo egasi qo'lda ishga tushiradi: Actions → "Mac yig'ish" → Run workflow.
 name: Mac yig'ish
 
@@ -33,7 +33,7 @@ jobs:
         with:
           repository: hamroz-2003/turon-gold
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.MAC_SRC_TOKEN }}
+          ssh-key: ${{ secrets.MAC_SRC_KEY }}
           persist-credentials: false
 
       - uses: actions/setup-node@v4
@@ -47,12 +47,16 @@ jobs:
           java-version: "21"
           java-package: jre
 
-      - name: FlowCraft.jar (yopiq relizdan)
+      - name: FlowCraft.jar (yopiq reponing build-inputs bo'limidan)
         env:
-          GH_TOKEN: ${{ secrets.MAC_SRC_TOKEN }}
+          KEY: ${{ secrets.MAC_SRC_KEY }}
         run: |
-          mkdir -p work/flowcraft-source
-          gh release download build-inputs -R hamroz-2003/turon-gold -p FlowCraft.jar -D work/flowcraft-source
+          mkdir -p ~/.ssh work/flowcraft-source
+          echo "$KEY" > ~/.ssh/src_key && chmod 600 ~/.ssh/src_key
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/src_key -o StrictHostKeyChecking=accept-new" git clone -q --depth 1 --branch build-inputs git@github.com:hamroz-2003/turon-gold.git /tmp/bi
+          rm -f ~/.ssh/src_key
+          cat /tmp/bi/FlowCraft.jar.part* > work/flowcraft-source/FlowCraft.jar
+          echo "$(tr -d "" < /tmp/bi/FlowCraft.jar.sha256)  work/flowcraft-source/FlowCraft.jar" | shasum -a 256 -c -
 
       - name: Vosk nutq modellari (uz, en)
         run: |
