@@ -1,0 +1,140 @@
+# Turon Gold — telefon ilovasi (Android .apk va iPhone .ipa) yig'ish. Ochiq repo: GitHub serverlari bepul.
+# Manba kod yopiq repodan (hamroz-2003/turon-gold, mobile/ papkasi) MAC_SRC_KEY (faqat o'qish deploy key) bilan olinadi.
+# Android imzo kaliti: ANDROID_KEYSTORE_B64 + ANDROID_KEYSTORE_PASS. Kalit bo'lmasa — sinov (debug) APK chiqadi.
+# iPhone: Apple imzosisiz .ipa — Sideloadly / AltStore bilan o'rnatiladi.
+name: Telefon yig'ish
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Yopiq repodagi shox yoki teg (masalan dev yoki v2.1.1)"
+        default: dev
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Manba kod (yopiq repo)
+        uses: actions/checkout@v4
+        with:
+          repository: hamroz-2003/turon-gold
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.MAC_SRC_KEY }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Interfeys (www) va Android loyihasi
+        working-directory: mobile
+        run: |
+          npm install --no-audit --no-fund
+          node build-www.mjs
+          npx cap add android
+          npx capacitor-assets generate --android --assetPath resources --iconBackgroundColor "#131021" --splashBackgroundColor "#131021"
+          # Ulashish: ilova xotirasidagi videolar ham ulashilsin
+          cat > android/app/src/main/res/xml/file_paths.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+            <files-path name="files" path="." />
+            <cache-path name="cache" path="." />
+            <external-path name="external" path="." />
+          </paths>
+          XML
+          sed -i 's/^ *//' android/app/src/main/res/xml/file_paths.xml
+          V=$(node -p "require('../app/package.json').version"); C=$(node -p "v='$V'.split('.').map(Number); v[0]*10000+v[1]*100+v[2]")
+          sed -i "s/versionCode [0-9]*/versionCode $C/; s/versionName \"[^\"]*\"/versionName \"$V\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+          echo "VER=$V" >> "$GITHUB_ENV"
+          npx cap sync android
+
+      - name: APK (imzolangan yoki sinov)
+        working-directory: mobile/android
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/turon.jks"
+            ./gradlew --no-daemon assembleRelease \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/turon.jks" \
+              -Pandroid.injected.signing.store.password="$KS_PASS" \
+              -Pandroid.injected.signing.key.alias=turon \
+              -Pandroid.injected.signing.key.password="$KS_PASS"
+            rm -f "$RUNNER_TEMP/turon.jks"
+            cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/TuronGold-Android-$VER.apk"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 yo'q — sinov (debug) APK yig'ilmoqda. Keyingi versiyalar uni yangilay olmaydi."
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/TuronGold-Android-$VER-sinov.apk"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Turon-Gold-Android
+          path: TuronGold-Android-*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - name: Manba kod (yopiq repo)
+        uses: actions/checkout@v4
+        with:
+          repository: hamroz-2003/turon-gold
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.MAC_SRC_KEY }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Interfeys (www) va iPhone loyihasi
+        working-directory: mobile
+        run: |
+          npm install --no-audit --no-fund
+          node build-www.mjs
+          npx cap add ios
+          npx capacitor-assets generate --ios --assetPath resources --iconBackgroundColor "#131021" --splashBackgroundColor "#131021"
+          V=$(node -p "require('../app/package.json').version"); C=$(node -p "v='$V'.split('.').map(Number); v[0]*10000+v[1]*100+v[2]")
+          sed -i '' "s/MARKETING_VERSION = [^;]*;/MARKETING_VERSION = $V;/g; s/CURRENT_PROJECT_VERSION = [^;]*;/CURRENT_PROJECT_VERSION = $C;/g" ios/App/App.xcodeproj/project.pbxproj
+          PL=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Rasm va videolarni loyihaga qo‘shish uchun.'" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'Tayyor videoni galereyaga saqlash uchun.'" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Rasm olib loyihaga qo‘shish uchun.'" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Ovoz yozib loyihaga qo‘shish uchun.'" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" $PL || true
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" $PL || true
+          echo "VER=$V" >> "$GITHUB_ENV"
+          npx cap sync ios
+
+      - name: IPA (Apple imzosisiz)
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -25
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/TuronGold-iPhone-$VER.ipa" Payload)
+          ls -la "$GITHUB_WORKSPACE"/*.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Turon-Gold-iPhone
+          path: TuronGold-iPhone-*.ipa
+          if-no-files-found: error
+          retention-days: 14
