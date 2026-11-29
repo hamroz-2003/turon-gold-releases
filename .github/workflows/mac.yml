@@ -56,7 +56,7 @@ jobs:
           GIT_SSH_COMMAND="ssh -i ~/.ssh/src_key -o StrictHostKeyChecking=accept-new" git clone -q --depth 1 --branch build-inputs git@github.com:hamroz-2003/turon-gold.git /tmp/bi
           rm -f ~/.ssh/src_key
           cat /tmp/bi/FlowCraft.jar.part* > work/flowcraft-source/FlowCraft.jar
-          echo "$(tr -d "" < /tmp/bi/FlowCraft.jar.sha256)  work/flowcraft-source/FlowCraft.jar" | shasum -a 256 -c -
+          echo "$(tr -d '' < /tmp/bi/FlowCraft.jar.sha256)  work/flowcraft-source/FlowCraft.jar" | shasum -a 256 -c -
 
       - name: Vosk nutq modellari (uz, en)
         run: |
