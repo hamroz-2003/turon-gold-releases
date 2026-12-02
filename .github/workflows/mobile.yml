@@ -1,3 +1,4 @@
+# TAYYOR NUSXA (audit 4, 2026-12-02): faqat teg yoki SHA bilan yig'iladi. Ochiq turon-gold-releases reposiga qo'yiladi.
 # Turon Gold — telefon ilovasi (Android .apk va iPhone .ipa) yig'ish. Ochiq repo: GitHub serverlari bepul.
 # Manba kod yopiq repodan (hamroz-2003/turon-gold, mobile/ papkasi) MAC_SRC_KEY (faqat o'qish deploy key) bilan olinadi.
 # Android imzo kaliti: ANDROID_KEYSTORE_B64 + ANDROID_KEYSTORE_PASS. Kalit bo'lmasa — sinov (debug) APK chiqadi.
@@ -8,8 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Yopiq repodagi shox yoki teg (masalan dev yoki v2.1.1)"
-        default: dev
+        description: "Yopiq repodagi TEG (masalan v2.1.5) yoki to'liq commit SHA (40 belgi). dev qabul qilinmaydi."
         required: true
 
 permissions:
@@ -19,6 +19,9 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
+      - name: Ref tekshiruvi (faqat teg yoki SHA)
+        run: |
+          echo "${{ inputs.ref }}" | grep -Eq '^(v[0-9]+[.][0-9]+[.][0-9]+|[0-9a-f]{40})$' || { echo "::error::ref teg yoki 40 belgili SHA bo'lishi kerak"; exit 1; }
       - name: Manba kod (yopiq repo)
         uses: actions/checkout@v4
         with:
@@ -94,6 +97,9 @@ jobs:
   ios:
     runs-on: macos-15
     steps:
+      - name: Ref tekshiruvi (faqat teg yoki SHA)
+        run: |
+          echo "${{ inputs.ref }}" | grep -Eq '^(v[0-9]+[.][0-9]+[.][0-9]+|[0-9a-f]{40})$' || { echo "::error::ref teg yoki 40 belgili SHA bo'lishi kerak"; exit 1; }
       - name: Manba kod (yopiq repo)
         uses: actions/checkout@v4
         with:

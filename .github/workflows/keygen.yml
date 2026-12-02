@@ -1,3 +1,4 @@
+# TAYYOR NUSXA (audit 4, 2026-12-02): faqat teg yoki SHA bilan yig'iladi. Ochiq turon-gold-releases reposiga qo'yiladi.
 # Turon Gold — kalit beruvchi Android ilovasi (faqat admin uchun). Qo'lda ishga tushiriladi.
 # Maxfiy imzo kaliti faqat parol bilan shifrlangan holda (LICENSE_GEN_ENC sirida) ilovaga kiradi.
 # Natija fayli 1 kun saqlanadi — yuklab olingach o'chiriladi.
@@ -7,8 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Yopiq repodagi shox (masalan dev)"
-        default: dev
+        description: "Yopiq repodagi TEG (masalan v2.1.5) yoki to'liq commit SHA (40 belgi). dev qabul qilinmaydi."
         required: true
 
 permissions:
@@ -18,6 +18,9 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
+      - name: Ref tekshiruvi (faqat teg yoki SHA)
+        run: |
+          echo "${{ inputs.ref }}" | grep -Eq '^(v[0-9]+[.][0-9]+[.][0-9]+|[0-9a-f]{40})$' || { echo "::error::ref teg yoki 40 belgili SHA bo'lishi kerak"; exit 1; }
       - uses: actions/checkout@v4
         with:
           repository: hamroz-2003/turon-gold

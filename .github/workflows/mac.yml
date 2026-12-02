@@ -1,14 +1,16 @@
-# Turon Gold — Mac versiyasini yig'ish (ochiq repo: GitHub Mac serveri bepul).
-# Manba kod yopiq repodan (hamroz-2003/turon-gold) MAC_SRC_KEY (faqat o'qish deploy key) bilan olinadi.
-# Faqat repo egasi qo'lda ishga tushiradi: Actions → "Mac yig'ish" → Run workflow.
+# Turon Gold — Mac yig'ish (turon-gold-releases ochiq reposi uchun TAYYOR NUSXA, 2026-12-02).
+# O'zgarishlar (audit 4): o'zgaruvchan "dev" o'rniga faqat teg (v2.1.5) yoki to'liq 40 belgili commit SHA qabul qilinadi;
+# FlowCraft.jar va Vosk modellari digest bo'yicha tekshiriladi; fayl nomida arxitektura aniq (AppleSilicon / Intel);
+# har bir .dmg yonida release-manifest.json (manba commiti + kirish digestlari).
+# Imzo: Developer ID sertifikati va notarizatsiya ma'lumotlari (APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID, CSC_LINK, CSC_KEY_PASSWORD)
+# GitHub sirlarida BO'LSA ishlatiladi; bo'lmasa — bepul ad-hoc imzo (Gatekeeper ogohlantiradi). Hozir bu sirlar yo'q (bloker).
 name: Mac yig'ish
 
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Yopiq repodagi shox yoki teg (masalan dev yoki v2.1.1)"
-        default: dev
+        description: "Yopiq repodagi TEG (masalan v2.1.5) yoki to'liq commit SHA (40 belgi). 'dev' qabul qilinmaydi."
         required: true
 
 permissions:
@@ -20,14 +22,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: arm64        # Apple M1/M2/M3/M4
+          - arch: arm64
+            label: AppleSilicon     # M1/M2/M3/M4
             runner: macos-15
-          - arch: x64          # eski Intel Mac'lar
+          - arch: x64
+            label: Intel
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      FLOWCRAFT_SHA256: 8d2300e5304f5967aaccdd86c44bd16f64c02e5d7d58369d285893c4c8eba75a
+      VOSK_UZ_TREE: 446dce1ff261ac2df4ee1d7ca52a3b0897c7b2da5f649d9e95d9c83767f5dc27
+      VOSK_EN_TREE: 5c6256b0757ce5479eaf97d4cae312bcb9eece9505bb9a09caa96839c8a4a9a7
     steps:
+      - name: Ref tekshiruvi (faqat teg yoki SHA)
+        run: |
+          echo "${{ inputs.ref }}" | grep -Eq '^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})$' || { echo "::error::ref teg (v1.2.3) yoki 40 belgili SHA bo'lishi kerak"; exit 1; }
+
       - name: Manba kod (yopiq repo)
         uses: actions/checkout@v4
         with:
@@ -38,7 +49,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Java (Temurin 21 JRE)
         uses: actions/setup-java@v4
@@ -47,7 +58,7 @@ jobs:
           java-version: "21"
           java-package: jre
 
-      - name: FlowCraft.jar (yopiq reponing build-inputs bo'limidan)
+      - name: FlowCraft.jar (build-inputs) + digest
         env:
           KEY: ${{ secrets.MAC_SRC_KEY }}
         run: |
@@ -56,36 +67,48 @@ jobs:
           GIT_SSH_COMMAND="ssh -i ~/.ssh/src_key -o StrictHostKeyChecking=accept-new" git clone -q --depth 1 --branch build-inputs git@github.com:hamroz-2003/turon-gold.git /tmp/bi
           rm -f ~/.ssh/src_key
           cat /tmp/bi/FlowCraft.jar.part* > work/flowcraft-source/FlowCraft.jar
-          echo "$(cut -c1-64 /tmp/bi/FlowCraft.jar.sha256)  work/flowcraft-source/FlowCraft.jar" | shasum -a 256 -c -
+          echo "$FLOWCRAFT_SHA256  work/flowcraft-source/FlowCraft.jar" | shasum -a 256 -c -
 
-      - name: Vosk nutq modellari (uz, en)
+      - name: Vosk nutq modellari (uz, en) + digest
         run: |
           mkdir -p work/speech-models && cd work/speech-models
-          for m in vosk-model-small-uz-0.22 vosk-model-small-en-us-0.15; do
-            curl -fsSL -o "$m.zip" "https://alphacephei.com/vosk/models/$m.zip"
-            unzip -q "$m.zip" && rm "$m.zip"
-          done
+          for m in vosk-model-small-uz-0.22 vosk-model-small-en-us-0.15; do curl -fsSL -o "$m.zip" "https://alphacephei.com/vosk/models/$m.zip"; unzip -q "$m.zip" && rm "$m.zip"; done
+          cd ../.. && node -e '
+            const fs=require("fs"),p=require("path"),c=require("crypto"),sha=f=>c.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+            const tree=d=>{const h=c.createHash("sha256");const w=x=>fs.readdirSync(x,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name)).forEach(e=>{const q=p.join(x,e.name);e.isDirectory()?w(q):h.update(p.relative(d,q).split(p.sep).join("/")+":"+sha(q)+"\n")});w(d);return h.digest("hex")};
+            const ok=(d,e)=>{const t=tree(d);if(t!==e){console.error("digest mos emas:",d,t);process.exit(1)}};
+            ok("work/speech-models/vosk-model-small-uz-0.22",process.env.VOSK_UZ_TREE); ok("work/speech-models/vosk-model-small-en-us-0.15",process.env.VOSK_EN_TREE);'
 
       - name: Mac uchun ffmpeg va JRE
         working-directory: app
         run: |
           mkdir -p bin-mac jre-mac /tmp/ff
           (cd /tmp/ff && npm init -y >/dev/null && npm i ffmpeg-static@5.2.0 --no-audit --no-fund)
-          cp /tmp/ff/node_modules/ffmpeg-static/ffmpeg bin-mac/ffmpeg
-          chmod +x bin-mac/ffmpeg
-          bin-mac/ffmpeg -hide_banner -version | head -1
-          cp -R "$JAVA_HOME/." jre-mac/
-          jre-mac/bin/java -version
+          cp /tmp/ff/node_modules/ffmpeg-static/ffmpeg bin-mac/ffmpeg && chmod +x bin-mac/ffmpeg
+          shasum -a 256 bin-mac/ffmpeg | tee ffmpeg-mac.sha256
+          cp -R "$JAVA_HOME/." jre-mac/ && jre-mac/bin/java -version
 
-      - name: Yig'ish
+      - name: Yig'ish (imzo sirlari bo'lsa — Developer ID + notarizatsiya)
         working-directory: app
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           npm ci --no-audit --no-fund
-          npx electron-builder --mac --${{ matrix.arch }} --publish never
+          npx electron --version
+          if [ -n "$CSC_LINK" ] && [ -n "$APPLE_ID" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=true; npx electron-builder --mac --${{ matrix.arch }} --publish never -c.mac.identity=auto -c.mac.hardenedRuntime=true -c.mac.notarize=true;
+          else echo "::warning::Developer ID / notarizatsiya sirlari yo'q — ad-hoc imzo"; npx electron-builder --mac --${{ matrix.arch }} --publish never; fi
+          for f in dist/*.dmg; do mv "$f" "${f%-${{ matrix.arch }}.dmg}-${{ matrix.label }}-${{ matrix.arch }}.dmg"; done
+          npm run manifest
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Turon-Gold-mac-${{ matrix.arch }}
-          path: app/dist/*.dmg
+          name: Turon-Gold-mac-${{ matrix.label }}
+          path: |
+            app/dist/*.dmg
+            app/dist/release-manifest.json
           if-no-files-found: error
           retention-days: 14
