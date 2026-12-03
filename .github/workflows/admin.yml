@@ -1,0 +1,68 @@
+# Turon Admin — egasining Android boshqaruv ilovasi (2026-12-03). Qo'lda ishga tushiriladi, faqat teg yoki SHA bilan.
+# Ilovada maxfiy kalit YO'Q: kirish Supabase admin hisobi (email + parol) va 4 xonali PIN bilan. Natija 1 kun saqlanadi.
+name: Admin ilova (Android)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Yopiq repodagi TEG (masalan v2.1.6) yoki to'liq commit SHA (40 belgi)."
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ref tekshiruvi (faqat teg yoki SHA)
+        run: |
+          echo "${{ inputs.ref }}" | grep -Eq '^(v[0-9]+[.][0-9]+[.][0-9]+|[0-9a-f]{40})$' || { echo "::error::ref teg yoki 40 belgili SHA bo'lishi kerak"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          repository: hamroz-2003/turon-gold
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.MAC_SRC_KEY }}
+          persist-credentials: false
+          sparse-checkout: tools/admin-app
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android loyihasi
+        working-directory: tools/admin-app
+        run: |
+          npm install --no-audit --no-fund
+          npx cap add android
+          npx capacitor-assets generate --android --assetPath resources --iconBackgroundColor "#0e0a1a" --splashBackgroundColor "#0e0a1a"
+          npx cap sync android
+
+      - name: APK (imzolangan)
+        working-directory: tools/admin-app/android
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          chmod +x gradlew
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/turon.jks"
+          ./gradlew --no-daemon assembleRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/turon.jks" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias=turon \
+            -Pandroid.injected.signing.key.password="$KS_PASS"
+          rm -f "$RUNNER_TEMP/turon.jks"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Turon-Admin.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Turon-Admin
+          path: Turon-Admin.apk
+          if-no-files-found: error
+          retention-days: 1
