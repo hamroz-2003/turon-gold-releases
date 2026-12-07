@@ -60,7 +60,8 @@ jobs:
           sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />#' android/app/src/main/AndroidManifest.xml
           grep -c REQUEST_INSTALL_PACKAGES android/app/src/main/AndroidManifest.xml
           V=$(node -p "require('../app/package.json').version"); C=$(node -p "v='$V'.split('.').map(Number); v[0]*10000+v[1]*100+v[2]")
-          sed -i "s/versionCode [0-9]*/versionCode $C/; s/versionName \"[^\"]*\"/versionName \"$V\"/" android/app/build.gradle
+          SV=$(echo "$V" | cut -d. -f1,2)   # odamlarga ko'rinadigan nom «3.1» (egasi qarori); versionCode to'liq raqamdan
+          sed -i "s/versionCode [0-9]*/versionCode $C/; s/versionName \"[^\"]*\"/versionName \"$SV\"/" android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
           echo "VER=$V" >> "$GITHUB_ENV"
           npx cap sync android
@@ -120,7 +121,8 @@ jobs:
           npx cap add ios
           npx capacitor-assets generate --ios --assetPath resources --iconBackgroundColor "#131021" --splashBackgroundColor "#131021"
           V=$(node -p "require('../app/package.json').version"); C=$(node -p "v='$V'.split('.').map(Number); v[0]*10000+v[1]*100+v[2]")
-          sed -i '' "s/MARKETING_VERSION = [^;]*;/MARKETING_VERSION = $V;/g; s/CURRENT_PROJECT_VERSION = [^;]*;/CURRENT_PROJECT_VERSION = $C;/g" ios/App/App.xcodeproj/project.pbxproj
+          SV=$(echo "$V" | cut -d. -f1,2)   # iPhone sozlamalarida «3.1»; build raqami (C) to'liq versiyadan
+          sed -i '' "s/MARKETING_VERSION = [^;]*;/MARKETING_VERSION = $SV;/g; s/CURRENT_PROJECT_VERSION = [^;]*;/CURRENT_PROJECT_VERSION = $C;/g" ios/App/App.xcodeproj/project.pbxproj
           PL=ios/App/App/Info.plist
           /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Rasm va videolarni loyihaga qo‘shish uchun.'" $PL || true
           /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'Tayyor videoni galereyaga saqlash uchun.'" $PL || true
