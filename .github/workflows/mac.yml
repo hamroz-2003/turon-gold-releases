@@ -99,8 +99,9 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npx electron --version
-          if [ -n "$CSC_LINK" ] && [ -n "$APPLE_ID" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=true; npx electron-builder --mac --${{ matrix.arch }} --publish never -c.mac.identity=auto -c.mac.hardenedRuntime=true -c.mac.notarize=true;
-          else echo "::warning::Developer ID / notarizatsiya sirlari yo'q — ad-hoc imzo"; npx electron-builder --mac --${{ matrix.arch }} --publish never; fi
+          SV=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")   # «Turon Gold haqida» oynasida «3.1» (egasi qarori)
+          if [ -n "$CSC_LINK" ] && [ -n "$APPLE_ID" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=true; npx electron-builder --mac --${{ matrix.arch }} --publish never -c.mac.bundleShortVersion=$SV -c.mac.identity=auto -c.mac.hardenedRuntime=true -c.mac.notarize=true;
+          else echo "::warning::Developer ID / notarizatsiya sirlari yo'q — ad-hoc imzo"; npx electron-builder --mac --${{ matrix.arch }} --publish never -c.mac.bundleShortVersion=$SV; fi
           for f in dist/*.dmg; do mv "$f" "${f%-${{ matrix.arch }}.dmg}-${{ matrix.label }}-${{ matrix.arch }}.dmg"; done
           npm run manifest
 
